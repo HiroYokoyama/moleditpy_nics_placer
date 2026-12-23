@@ -1197,3 +1197,91 @@ def test_reset_from_a_lab_plane_still_rebuilds_only_once():
         if c.kwargs.get("name") == "nics_grid"
     ]
     assert len(grid_draws) == 1
+
+
+# ---------------------------------------------------------------------------
+# Ring planes away from the centre of mass, ghosts and the host's labels
+# ---------------------------------------------------------------------------
+
+
+@needs_dialog
+@pytest.mark.parametrize("plane", ["parallel", "perpendicular_u", "perpendicular_v"])
+@pytest.mark.parametrize("smiles", ["C1CCc2ccc(cc2)CCCc2ccc1cc2", "c1ccc2ccccc2c1"])
+def test_ring_planes_hold_the_centre_of_the_selected_ring(plane, smiles):
+    from nics_placer.nics_math import (
+        center_of_mass,
+        get_ring_positions,
+        grid_axes,
+        ring_centroid,
+    )
+
+    dlg = _dialog(smiles=smiles)
+    assert dlg._use_com.isChecked()
+    dlg._offset_spin.setValue(1.0)
+    _select_plane(dlg, plane)
+    mol = dlg._context.current_molecule
+    positions = get_ring_positions(mol, dlg._rings[0]["atoms"])
+    normal = grid_axes(plane, positions)[2]
+    points = np.array([p["pos"] for p in dlg._grid_points])
+    heights = (points - ring_centroid(positions)) @ normal
+    np.testing.assert_allclose(np.abs(heights), 1.0, atol=1e-9)
+    # Inside the plane the grid is still centred on the centre of mass.
+    off = points.mean(axis=0) - center_of_mass(mol)
+    np.testing.assert_allclose(off - (off @ normal) * normal, 0.0, atol=1e-9)
+
+
+@needs_dialog
+def test_xyz_editor_ghosts_follow_the_label_and_have_no_mass():
+    from nics_placer.ghosts import retag_dummy_atoms
+    from nics_placer.nics_math import center_of_mass
+    from rdkit.Geometry import Point3D
+
+    mol = _mol_3d()
+    rw = Chem.RWMol(mol)
+    hydrogen = Chem.Atom(1)
+    hydrogen.SetProp("custom_symbol", "H:")
+    idx = rw.AddAtom(hydrogen)
+    rw.GetConformer().SetAtomPosition(idx, Point3D(0.0, 0.0, 50.0))
+    np.testing.assert_allclose(center_of_mass(rw), center_of_mass(mol), atol=1e-9)
+    assert retag_dummy_atoms(rw, "Bq")
+    assert rw.GetAtomWithIdx(idx).GetProp("custom_symbol") == "Bq"
+
+
+@needs_dialog
+def test_attachment_points_are_not_relabelled_as_ghosts():
+    from nics_placer.ghosts import remove_ghost_atoms, retag_dummy_atoms
+
+    mol = _mol_3d("*c1ccccc1")
+    assert not retag_dummy_atoms(mol, "Bq")
+    assert remove_ghost_atoms(mol).GetNumAtoms() == mol.GetNumAtoms()
+
+
+@needs_dialog
+def test_placing_a_grid_keeps_the_last_optimization_label():
+    from types import SimpleNamespace
+
+    compute = SimpleNamespace(last_successful_optimization_method="MMFF94s")
+
+    class Host(_StubContext):
+        """Forgets the label on a new molecule, as the main window does."""
+
+        def get_main_window(self):
+            return SimpleNamespace(compute_manager=compute)
+
+        def __setattr__(self, name, value):
+            if name == "current_molecule":
+                compute.last_successful_optimization_method = None
+            super().__setattr__(name, value)
+
+    ctx = Host(_mol_3d())
+    compute.last_successful_optimization_method = "MMFF94s"
+    ctx.push_undo_checkpoint = MagicMock(
+        side_effect=lambda: labels.append(compute.last_successful_optimization_method)
+    )
+    labels = []
+    dlg = NicsGridDialog(ctx)
+    dlg.showEvent(MagicMock())
+    _set_counts(dlg, 3, 3)
+    dlg._place_grid()
+    dlg._clear_all_bq()
+    assert labels == ["MMFF94s", "MMFF94s"]

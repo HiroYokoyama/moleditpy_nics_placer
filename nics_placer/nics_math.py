@@ -7,6 +7,8 @@ import math
 
 import numpy as np
 
+GHOST_SYMBOLS = ("Bq", "H:")  # all recognised ghost atom labels
+
 NICS1_HEIGHT = 1.0  # Angstroms above/below ring plane
 
 #: A ring whose atoms sit this far (RMS, Å) off their own best-fit plane has no
@@ -267,13 +269,19 @@ def molecule_bounds(mol) -> tuple:
     return (lo + hi) / 2.0, (hi - lo) / 2.0
 
 
+def is_ghost(atom) -> bool:
+    return atom.HasProp("custom_symbol") and atom.GetProp("custom_symbol") in (
+        GHOST_SYMBOLS
+    )
+
+
 def center_of_mass(mol) -> np.ndarray:
     """Mass-weighted centre of the molecule, in Å.
 
     Hydrogens are included — this is a physical centre of mass, not the
-    heavy-atom construction used for the bounding box. Ghost atoms drop out on
-    their own: a dummy has atomic number 0 and therefore zero mass, so probes
-    placed by an earlier run cannot drag the centre around.
+    heavy-atom construction used for the bounding box. Ghost atoms do not
+    count: a dummy has zero mass, and a hydrogen labelled as a ghost (the XYZ
+    Editor's "H:") is left out, so probes cannot drag the centre around.
 
     Falls back to the geometric centre if every mass is zero (a molecule of
     nothing but ghosts), so callers always get a usable point.
@@ -282,7 +290,7 @@ def center_of_mass(mol) -> np.ndarray:
     pts, masses = [], []
     for atom in mol.GetAtoms():
         pts.append([*conf.GetAtomPosition(atom.GetIdx())])
-        masses.append(atom.GetMass())
+        masses.append(0.0 if is_ghost(atom) else atom.GetMass())
     if not pts:
         return np.zeros(3)
     pts = np.array(pts, dtype=float)
@@ -351,7 +359,7 @@ def counts_for_spacing(extents, spacing: float) -> tuple:
     for e in np.atleast_1d(np.asarray(extents, dtype=float)):
         if not math.isfinite(e):
             raise ValueError("Grid extents must be finite")
-        counts.append(1 if e <= 0 else int(math.ceil(2.0 * e / spacing)) + 1)
+        counts.append(1 if e <= 0 else int(math.ceil(2.0 * e / spacing - 1e-9)) + 1)
     return tuple(counts)
 
 
@@ -424,6 +432,15 @@ def grid_axes(
     if plane == "perpendicular_u":
         return u, n, v
     return v, n, u
+
+
+def center_in_ring_plane(
+    center: np.ndarray, plane: str, positions: np.ndarray, reference: np.ndarray = None
+) -> np.ndarray:
+    """*center* moved along the plane's normal until the plane holds the ring centre."""
+    normal = grid_axes(plane, positions, reference)[2]
+    shift = (np.asarray(center, dtype=float) - ring_centroid(positions)) @ normal
+    return center - shift * normal
 
 
 def _per_axis(value, count, name):

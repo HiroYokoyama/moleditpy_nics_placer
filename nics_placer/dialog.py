@@ -45,6 +45,8 @@ except ImportError:
 
 from . import PLUGIN_NAME, PLUGIN_VERSION, _plugin_settings, _save_plugin_settings
 from .ghosts import (
+    DUPLICATE_TOL,
+    set_molecule,
     GHOST_SYMBOLS,
     MoleculeWatcher,
     add_ghost_atoms,
@@ -363,7 +365,7 @@ class NicsPlacerDialog(QDialog):
         for pt in self._nics_points:
             if not len(bq_pos):
                 break
-            hits = ((bq_pos - pt["pos"]) ** 2).sum(axis=1) < 0.01
+            hits = ((bq_pos - pt["pos"]) ** 2).sum(axis=1) < DUPLICATE_TOL**2
             if hits.any():
                 pt["state"] = _STATE_PLACED
                 matched |= hits
@@ -645,8 +647,9 @@ class NicsPlacerDialog(QDialog):
         # centre, say) is marked placed without adding a second copy.
         to_place, skipped = new_probe_positions(mol, [pt["pos"] for pt in staged])
         if to_place:
-            self._context.current_molecule = _add_bq_atoms(
-                mol, to_place, symbol=self._ghost_symbol
+            set_molecule(
+                self._context,
+                _add_bq_atoms(mol, to_place, symbol=self._ghost_symbol),
             )
             self._context.push_undo_checkpoint()
             self._watcher.reset(self._context.current_molecule)
@@ -672,7 +675,7 @@ class NicsPlacerDialog(QDialog):
         if not mol:
             return
         new_mol = _remove_all_bq(mol)
-        self._context.current_molecule = new_mol
+        set_molecule(self._context, new_mol)
         self._context.push_undo_checkpoint()
         for pt in self._nics_points:
             if pt["state"] == _STATE_PLACED:
@@ -705,7 +708,7 @@ class NicsPlacerDialog(QDialog):
         # First stamp any bare * atoms with a placeholder so _retag_placed_atoms
         # picks them up in one pass.
         for atom in mol.GetAtoms():
-            if atom.GetAtomicNum() == 0 and not (
+            if (atom.GetAtomicNum(), atom.GetDegree()) == (0, 0) and not (
                 atom.HasProp("custom_symbol")
                 and atom.GetProp("custom_symbol") in _GHOST_SYMBOLS
             ):

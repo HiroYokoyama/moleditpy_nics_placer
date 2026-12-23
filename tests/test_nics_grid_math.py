@@ -684,6 +684,13 @@ class TestCountsForSpacing(unittest.TestCase):
     def test_an_exact_division_is_not_padded(self):
         self.assertEqual(counts_for_spacing([3.0], 0.5), (13,))
 
+    def test_float_noise_does_not_add_a_point(self):
+        for steps in range(1, 40):
+            for spacing in (0.1, 0.2, 0.3, 0.7):
+                with self.subTest(steps=steps, spacing=spacing):
+                    counts = counts_for_spacing([steps * spacing], spacing)
+                    self.assertEqual(counts, (2 * steps + 1,))
+
     def test_independent_extents_give_independent_counts(self):
         counts = counts_for_spacing([1.0, 3.0, 5.0], 1.0)
         self.assertEqual(counts, (3, 7, 11))
@@ -785,6 +792,9 @@ class TestCenterOfMassDegenerate(unittest.TestCase):
     class _Atom:
         def __init__(self, idx, mass):
             self._idx, self._mass = idx, mass
+
+        def HasProp(self, name):
+            return False
 
         def GetIdx(self):
             return self._idx
