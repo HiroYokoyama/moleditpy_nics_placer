@@ -52,6 +52,7 @@ from . import PLUGIN_NAME, PLUGIN_VERSION, _plugin_settings, _save_plugin_settin
 from .dialog import _GHOST_SYMBOLS, _add_bq_atoms, _remove_all_bq
 from .ghosts import (
     MoleculeWatcher,
+    set_molecule,
     new_probe_positions,
     retag_dummy_atoms,
     sync_other_windows,
@@ -61,6 +62,7 @@ from .nics_math import (
     GRID_PLANES,
     LAB_GRID_PLANES,
     axis_extents,
+    center_in_ring_plane,
     center_of_mass,
     compute_nics_grid,
     compute_nics_volume,
@@ -550,10 +552,14 @@ class NicsGridDialog(QDialog):
                 positions = get_ring_positions(mol, ring["atoms"])
                 # None lets the grid builders fall back to the ring centroid.
                 center = None
+            reference = molecular_reference_normal(mol)
             if self._use_com.isChecked():
                 center = center_of_mass(mol)
+                if positions is not None and not is3d:
+                    # A plane over one ring must hold that ring's centre, or
+                    # offset 1 is not 1 Å above the ring (cyclophanes, bowls).
+                    center = center_in_ring_plane(center, plane, positions, reference)
 
-            reference = molecular_reference_normal(mol)
             if self._auto_extent.isChecked():
                 extents = list(
                     axis_extents(
@@ -818,8 +824,9 @@ class NicsGridDialog(QDialog):
             mol, [p["pos"] for p in self._grid_points]
         )
         if positions:
-            self._context.current_molecule = _add_bq_atoms(
-                mol, positions, symbol=self._ghost_symbol
+            set_molecule(
+                self._context,
+                _add_bq_atoms(mol, positions, symbol=self._ghost_symbol),
             )
             self._context.push_undo_checkpoint()
             self._watcher.reset(self._context.current_molecule)
@@ -833,7 +840,7 @@ class NicsGridDialog(QDialog):
         mol = self._context.current_molecule
         if not mol:
             return
-        self._context.current_molecule = _remove_all_bq(mol)
+        set_molecule(self._context, _remove_all_bq(mol))
         self._context.push_undo_checkpoint()
         QTimer.singleShot(150, self._render_spheres)
 

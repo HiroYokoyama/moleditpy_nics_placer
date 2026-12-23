@@ -13,7 +13,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Geometry import Point3D
 
-GHOST_SYMBOLS = ("Bq", "H:")  # all recognised ghost atom labels
+from .nics_math import GHOST_SYMBOLS, is_ghost
 
 #: Two ghosts closer than this (Å) are the same probe. Coincident ghosts add
 #: nothing but a second copy of the same shielding value, and an ORCA "H:"
@@ -23,12 +23,6 @@ DUPLICATE_TOL = 0.01
 
 #: Window keys the plugin registers its two dialogs under.
 WINDOW_KEYS = ("main_panel", "grid_panel")
-
-
-def is_ghost(atom) -> bool:
-    return atom.HasProp("custom_symbol") and atom.GetProp("custom_symbol") in (
-        GHOST_SYMBOLS
-    )
 
 
 def ghost_positions(mol) -> np.ndarray:
@@ -135,21 +129,35 @@ def remove_ghost_atoms(mol):
 
 
 def retag_dummy_atoms(mol, symbol: str) -> bool:
-    """Relabel every atomic-number-0 atom in *mol* to *symbol*, in place.
+    """Relabel every ghost and every unbonded dummy atom to *symbol*, in place.
 
+    A bonded dummy is an attachment point of the user's structure, not a probe.
     Returns True when anything changed. Keeping every probe on one label
     matters: ORCA reads "H:" and does not know "Bq", so a molecule carrying
     both cannot be run in either program.
     """
     changed = False
     for atom in mol.GetAtoms():
-        if atom.GetAtomicNum() != 0:
+        if not is_ghost(atom) and (atom.GetAtomicNum() != 0 or atom.GetDegree()):
             continue
         old = atom.GetProp("custom_symbol") if atom.HasProp("custom_symbol") else None
         if old != symbol:
             atom.SetProp("custom_symbol", symbol)
             changed = True
     return changed
+
+
+def set_molecule(context, mol) -> None:
+    """Make *mol* the current molecule; probes do not undo the last optimization.
+
+    The host forgets the optimization method when it gets a new molecule object,
+    but the real atoms have not moved.
+    """
+    compute = getattr(context.get_main_window(), "compute_manager", None)
+    method = getattr(compute, "last_successful_optimization_method", None)
+    context.current_molecule = mol
+    if method is not None:
+        compute.last_successful_optimization_method = method
 
 
 def molecule_signature(mol):

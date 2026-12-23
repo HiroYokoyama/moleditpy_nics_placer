@@ -942,3 +942,28 @@ def test_a_zero_probe_height_collapses_onto_nics0():
     positions = [p["pos"] for p in dlg._nics_points]
     for pos in positions[1:]:
         np.testing.assert_allclose(pos, positions[0], atol=1e-9)
+
+
+@needs_dialog
+def test_place_all_adds_a_probe_beside_a_ghost_of_the_old_geometry():
+    """A ghost 0.09 A away is another probe, not this one."""
+    mol = _benzene_3d()
+    ctx = _StubContext(mol=mol)
+    dlg = NicsPlacerDialog(ctx)
+    dlg._load_rings()
+    old = [np.asarray(p["pos"], dtype=float) + [0.0, 0.0, 0.09] for p in dlg._nics_points]
+    ctx.current_molecule = dialog_mod._add_bq_atoms(mol, old)
+    dlg._watcher.reset(ctx.current_molecule)
+    dlg._load_rings()
+    assert all(p["state"] == _STATE_UNSET for p in dlg._nics_points)
+    dlg._place_all()
+    assert ctx.current_molecule.GetNumAtoms() == mol.GetNumAtoms() + 6
+
+
+@needs_dialog
+def test_opening_the_window_leaves_attachment_points_alone():
+    mol = Chem.AddHs(Chem.MolFromSmiles("*c1ccccc1"))
+    AllChem.EmbedMolecule(mol, randomSeed=1)
+    dlg = NicsPlacerDialog(_StubContext(mol=mol))
+    dlg._retag_bare_dummy_atoms()
+    assert not any(a.HasProp("custom_symbol") for a in mol.GetAtoms())
