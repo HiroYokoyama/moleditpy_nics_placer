@@ -129,12 +129,13 @@ moleditpy_nics_placer/
         dialog.py        ← NicsPlacerDialog (PySide6 + PyVista)
         grid_dialog.py   ← NicsGridDialog — 2D/3D probe lattices
         nics_math.py     ← pure numpy ring + grid geometry
+        ghosts.py        ← ghost-atom add / remove
         settings.json    ← auto-created on first symbol change (gitignored)
 ```
 
 ## Requirements
 
-- MoleditPy ≥ v3 (V3 plugin API)
+- MoleditPy >= 5.0.0, < 6.0.0
 - PySide6
 - RDKit
 - PyVista
@@ -195,7 +196,7 @@ Ghost atoms are `rdkit.Chem.Atom(0)` (atomic number 0, dummy atom) with `SetProp
 
 ## Version
 
-2.2.1 — HiroYokoyama
+HiroYokoyama. See the [releases](https://github.com/HiroYokoyama/moleditpy_nics_placer/releases) for the current version.
 
 ## License & Disclaimer
 
